@@ -58,6 +58,19 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const isFetching = useRef(false);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+  }, []);
+
+  const startPolling = useCallback((fn: () => void) => {
+    stopPolling();
+    intervalRef.current = setInterval(fn, POLL_INTERVAL);
+  }, [stopPolling]);
 
   const fetchAll = useCallback(async (isManual = false) => {
     if (isFetching.current) return;
@@ -88,18 +101,29 @@ export default function Dashboard() {
       setLastUpdated(new Date());
     } catch (err: any) {
       setError(err.message ?? "Unknown error");
+      stopPolling(); // stop retrying on failure
     } finally {
       setLoading(false);
       setRefreshing(false);
       isFetching.current = false;
     }
-  }, []);
+  }, [stopPolling]);
+
+  // manual refresh: clear error, restart polling
+  const handleRefresh = useCallback(() => {
+    setError(null);
+    fetchAll(true).then(() => {
+      // only restart polling if the manual refresh succeeded
+      startPolling(() => fetchAll());
+    });
+  }, [fetchAll, startPolling]);
 
   useEffect(() => {
-    fetchAll();
-    const interval = setInterval(() => fetchAll(), POLL_INTERVAL);
-    return () => clearInterval(interval);
-  }, [fetchAll]);
+    fetchAll().then(() => {
+      startPolling(() => fetchAll());
+    });
+    return () => stopPolling();
+  }, [fetchAll, startPolling, stopPolling]);
 
   /* derived */
   const displayed = tab === "all" ? transactions : frauds;
@@ -137,7 +161,7 @@ export default function Dashboard() {
 
           <div className="flex flex-col items-end gap-2">
             <button
-              onClick={() => fetchAll(true)}
+              onClick={() => handleRefresh()}
               disabled={refreshing}
               className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800/60 border border-slate-700/50 hover:bg-slate-700/60 hover:border-slate-600/50 transition-all text-sm text-slate-300 disabled:opacity-50"
             >
@@ -243,7 +267,7 @@ export default function Dashboard() {
                 </div>
                 <p className="text-rose-400 font-medium text-sm">{error}</p>
                 <button
-                  onClick={() => fetchAll(true)}
+                  onClick={() => handleRefresh()}
                   className="text-xs text-slate-400 hover:text-slate-200 underline underline-offset-2 transition-colors"
                 >
                   Try again
