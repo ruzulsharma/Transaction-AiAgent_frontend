@@ -14,6 +14,10 @@ import {
   MapPin,
   Smartphone,
   Brain,
+  Plus,
+  X,
+  Send,
+  Loader2,
 } from "lucide-react";
 
 /* ─── Types ───────────────────────────────────────────────────────────────── */
@@ -42,9 +46,17 @@ interface Stats {
 /* ─── Config ──────────────────────────────────────────────────────────────── */
 
 const BASE = "https://transaction-aiagent.onrender.com/v1/api/dashboard";
+const PROCESS_URL = "https://transaction-aiagent.onrender.com/v1/api/transactions/process";
 const POLL_INTERVAL = 5000;
 
 type Tab = "all" | "frauds";
+
+interface TransactionForm {
+  userId: string;
+  amount: string;
+  location: string;
+  deviceId: string;
+}
 
 /* ─── Root Component ──────────────────────────────────────────────────────── */
 
@@ -57,6 +69,7 @@ export default function Dashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [showModal, setShowModal] = useState(false);
   const isFetching = useRef(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -160,14 +173,23 @@ export default function Dashboard() {
           </div>
 
           <div className="flex flex-col items-end gap-2">
-            <button
-              onClick={() => handleRefresh()}
-              disabled={refreshing}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800/60 border border-slate-700/50 hover:bg-slate-700/60 hover:border-slate-600/50 transition-all text-sm text-slate-300 disabled:opacity-50"
-            >
-              <RefreshCcw size={14} className={refreshing ? "animate-spin" : ""} />
-              Refresh
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setShowModal(true)}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 hover:border-emerald-500/50 transition-all text-sm text-emerald-400 font-medium"
+              >
+                <Plus size={14} />
+                New Transaction
+              </button>
+              <button
+                onClick={() => handleRefresh()}
+                disabled={refreshing}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800/60 border border-slate-700/50 hover:bg-slate-700/60 hover:border-slate-600/50 transition-all text-sm text-slate-300 disabled:opacity-50"
+              >
+                <RefreshCcw size={14} className={refreshing ? "animate-spin" : ""} />
+                Refresh
+              </button>
+            </div>
             {lastUpdated && (
               <p className="text-xs text-slate-600">
                 Updated {lastUpdated.toLocaleTimeString()}
@@ -292,11 +314,209 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* ── New Transaction Modal ── */}
+      {showModal && (
+        <NewTransactionModal
+          onClose={() => setShowModal(false)}
+          onSuccess={() => {
+            setShowModal(false);
+            handleRefresh();
+          }}
+        />
+      )}
     </div>
   );
 }
 
-/* ─── Tab Button ──────────────────────────────────────────────────────────── */
+/* ─── New Transaction Modal ───────────────────────────────────────────────── */
+
+const EMPTY_FORM: TransactionForm = { userId: "", amount: "", location: "", deviceId: "" };
+
+function NewTransactionModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState<TransactionForm>(EMPTY_FORM);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [result, setResult] = useState<Transaction | null>(null);
+
+  // close on Escape
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.userId || !form.amount || !form.location || !form.deviceId) {
+      setSubmitError("All fields are required.");
+      return;
+    }
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fetch(PROCESS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: form.userId,
+          amount: parseFloat(form.amount),
+          location: form.location,
+          deviceId: form.deviceId,
+        }),
+      });
+      if (!res.ok) throw new Error(`Server error (${res.status})`);
+      const data: Transaction = await res.json();
+      setResult(data);
+    } catch (err: any) {
+      setSubmitError(err.message ?? "Failed to process transaction");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const { bgClass, textClass, borderClass, Icon, label } = result
+    ? getDecisionMeta(result.agentDecision)
+    : getDecisionMeta("");
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {/* Backdrop */}
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+
+      {/* Panel */}
+      <div className="relative w-full max-w-md bg-slate-900 border border-slate-700/60 rounded-2xl shadow-2xl shadow-black/60 overflow-hidden">
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800/60">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+              <Send size={15} className="text-emerald-400" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-100">New Transaction</h2>
+              <p className="text-xs text-slate-500">AI agent will analyze in real-time</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200">
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Result view */}
+        {result ? (
+          <div className="p-6 space-y-4">
+            <div className={`flex items-center gap-3 p-4 rounded-xl border ${bgClass} ${borderClass}`}>
+              <Icon size={20} className={textClass} />
+              <div>
+                <p className={`font-semibold text-sm ${textClass}`}>Decision: {label}</p>
+                <p className="text-xs text-slate-400 mt-0.5">{result.groqReasoning}</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="bg-slate-800/50 rounded-xl p-3 border border-slate-700/40">
+                <p className="text-slate-500 mb-1">Amount</p>
+                <p className="text-white font-mono font-bold">
+                  ${result.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                </p>
+              </div>
+              <div className="bg-slate-800/50 rounded-xl p-3 border border-slate-700/40">
+                <p className="text-slate-500 mb-1">Status</p>
+                <p className="text-white font-medium">{result.status}</p>
+              </div>
+              <div className="bg-slate-800/50 rounded-xl p-3 border border-slate-700/40">
+                <p className="text-slate-500 mb-1">Location</p>
+                <p className="text-white">{result.location}</p>
+              </div>
+              <div className="bg-slate-800/50 rounded-xl p-3 border border-slate-700/40">
+                <p className="text-slate-500 mb-1">Device</p>
+                <p className="text-white">{result.deviceId}</p>
+              </div>
+            </div>
+            <button
+              onClick={onSuccess}
+              className="w-full py-2.5 rounded-xl bg-slate-700/60 hover:bg-slate-700 border border-slate-600/50 text-sm text-slate-200 font-medium transition-all"
+            >
+              Close &amp; Refresh Dashboard
+            </button>
+          </div>
+        ) : (
+          /* Form view */
+          <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="col-span-2">
+                <FormField
+                  label="User ID"
+                  placeholder="e.g. user123"
+                  value={form.userId}
+                  onChange={(v) => setForm((f) => ({ ...f, userId: v }))}
+                />
+              </div>
+              <div className="col-span-2">
+                <FormField
+                  label="Amount (₹)"
+                  placeholder="e.g. 100000"
+                  type="number"
+                  value={form.amount}
+                  onChange={(v) => setForm((f) => ({ ...f, amount: v }))}
+                />
+              </div>
+              <FormField
+                label="Location"
+                placeholder="e.g. Uttam Nagar"
+                value={form.location}
+                onChange={(v) => setForm((f) => ({ ...f, location: v }))}
+              />
+              <FormField
+                label="Device ID"
+                placeholder="e.g. Samsung s24"
+                value={form.deviceId}
+                onChange={(v) => setForm((f) => ({ ...f, deviceId: v }))}
+              />
+            </div>
+
+            {submitError && (
+              <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
+                {submitError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 hover:border-emerald-500/50 text-sm text-emerald-400 font-medium transition-all disabled:opacity-50"
+            >
+              {submitting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+              {submitting ? "Processing…" : "Submit Transaction"}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ─── Form Field ──────────────────────────────────────────────────────────── */
+
+function FormField({
+  label, placeholder, value, onChange, type = "text",
+}: {
+  label: string; placeholder: string; value: string;
+  onChange: (v: string) => void; type?: string;
+}) {
+  return (
+    <div>
+      <label className="block text-xs font-medium text-slate-400 mb-1.5">{label}</label>
+      <input
+        type={type}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full px-3 py-2.5 rounded-xl bg-slate-800/60 border border-slate-700/50 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/20 transition-all"
+      />
+    </div>
+  );
+}
 
 function TabButton({
   active,
